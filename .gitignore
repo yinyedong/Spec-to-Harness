@@ -18,3 +18,5 @@ venv/
 .dry.yml
 .persona.txt
 .block.txt
+
+.commitmsg.txt
