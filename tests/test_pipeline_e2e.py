@@ -228,7 +228,7 @@ def test_prompt_state_carrier_rejects_bad_programs():
 
 
 # -- the brace defect ------------------------------------------------------
-def test_persona_never_carries_a_single_brace_token():
+def test_persona_never_carries_an_input_slot():
     """Regression for a preset that DSH dropped silently.
 
     DSH interpolates ``{...}`` in a persona as a variable reference and raises on
@@ -247,24 +247,30 @@ def test_persona_never_carries_a_single_brace_token():
     }
     art = car.as_artifact(prog)
 
-    assert illegal_braces(art) == [], "as_artifact emitted a DSH-illegal brace token"
-    assert "{{input}}" in art, "the user's message must use DSH's legal spelling"
+    assert "{{input}}" not in art, "{{input}} is not a registered DSH variable"
+    assert illegal_braces(art) == [], "as_artifact emitted a DSH-rejected variable"
+    assert "{input}" not in art, "the slot should be prose, not a brace token"
+    assert "the user's request" in art
     assert "{s1}" not in art, "a stage reference cannot be a DSH variable"
     assert "step 1" in art
 
 
-def test_guard_braces_refuses_rather_than_emitting_a_broken_preset():
-    """Emitting a preset DSH will drop is worse than failing loudly."""
+def test_guard_braces_rejects_unregistered_dsh_variables():
+    """Emitting a preset that aborts the turn is worse than failing loudly."""
     with pytest.raises(BraceError) as e:
-        guard_braces("... {input} ...", where="persona")
-    assert "interpolation" in str(e.value)
-    guard_braces("prefix {{input}} and {{cwd}} and no other tokens")
+        guard_braces("... {{input}} ...", where="persona")
+    assert "registered" in str(e.value)
+
+    # The registered three pass; single braces are inert rather than errors.
+    guard_braces("prefix {{model}} / {{provider}} / {{cwd}} and {input} is inert")
 
 
-def test_illegal_braces_ignores_legal_dsh_variables():
-    assert illegal_braces("a {{input}} b {{cwd}} c") == []
-    assert illegal_braces("a {input} b") == ["{input}"]
-    assert illegal_braces("a {{input}} b {s1}") == ["{s1}"]
+def test_illegal_braces_flags_double_braces_only():
+    # Only {{...}} is interpolated, so only {{...}} can be wrong.
+    assert illegal_braces("a {{cwd}} b {{model}} c {{provider}} d") == []
+    assert illegal_braces("a {{input}} b") == ["{{input}}"]
+    assert illegal_braces("a {input} b") == [], "single braces are inert"
+    assert illegal_braces("a {{examples_section}} b") == ["{{examples_section}}"]
 
 
 def test_doctor_catches_the_brace_defect(tmp_path, monkeypatch):
@@ -278,9 +284,12 @@ def test_doctor_catches_the_brace_defect(tmp_path, monkeypatch):
     rep = render_dsh(bundle, preset_id="brace-check", name="b")
     assert cli.main(["doctor", "--preset", rep["target"]]) == 0
 
-    # Break it the way the real bug did, and require a non-zero exit.
+    # Break it the way the real failure did -- an unregistered {{variable}}
+    # **inside the persona prefix**, which is where DSH interpolates -- and
+    # require a non-zero exit.
     cordis = Path(rep["target"]) / "agent.cordis.yml"
+    text = cordis.read_text(encoding="utf-8")
     cordis.write_text(
-        cordis.read_text(encoding="utf-8").replace("{{input}}", "{input}"),
+        text.replace("    prefix: |\n", "    prefix: |\n      {{input}}\n", 1),
         encoding="utf-8")
     assert cli.main(["doctor", "--preset", rep["target"]]) == 1

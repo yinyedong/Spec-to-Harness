@@ -226,8 +226,8 @@ def cmd_doctor(args) -> int:
 
     bad = illegal_braces(_persona_body(cordis))
     check("persona braces are DSH-legal", not bad,
-          ("single-brace token(s) DSH rejects: %s" % ", ".join(sorted(set(bad))[:6]))
-          if bad else "only {{...}} references present")
+          ("references unregistered DSH variable(s): %s" % ", ".join(sorted(set(bad))[:6]))
+          if bad else "only registered {{...}} variables present")
 
     ok = all(c["ok"] for c in checks)
     print(json.dumps({"preset": args.preset, "target": str(target), "ok": ok,

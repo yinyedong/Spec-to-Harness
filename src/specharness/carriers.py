@@ -34,38 +34,63 @@ MAX_STAGES = 4
 MAX_TEMPLATE_CHARS = 8000
 _SLOT_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
 _STAGE_REF_RE = re.compile(r"\{s(\d+)\}")
-# A single-brace token that is not a legal DSH variable name. DSH's prompt
-# interpolation raises on these, which makes the preset fail its health check
-# and get dropped silently. `{{name}}` is the legal spelling.
-_ILLEGAL_DSH_BRACE_RE = re.compile(r"(?<!\{)\{(?!\{)([^{}\n]*)(?<!\})\}(?!\})")
+
+# The variables DSH's prompt interpolator actually registers. Confirmed from the
+# host's own error text:
+#
+#   unknown prompt variable "{{input}}" in section "deployment:persona-prefix";
+#   registered variables: provider, model, cwd
+#
+# TWO consequences, and the second is the one that bit us:
+#
+#   1. Only DOUBLE braces are interpolated. `{{name}}` with a name outside this
+#      set is a HARD ERROR that aborts the turn.
+#   2. Single braces are left alone. `{input}` is inert text as far as DSH is
+#      concerned -- which is why the pre-existing `mh-trained` preset, whose
+#      persona contains `{input}` and `{"reasoning": ...}`, works fine.
+#
+# So the danger is not single braces; it is mentioning `{{...}}` for a variable
+# that does not exist. `{input}` is harmless but meaningless in a persona, so
+# `as_artifact` removes it rather than relying on that.
+DSH_VARIABLES = ("provider", "model", "cwd")
+_DSH_VAR_RE = re.compile(r"\{\{\s*([a-zA-Z_][a-zA-Z0-9_]*)\s*\}\}")
 
 
 class BraceError(ValueError):
-    """Raised when a rendered artifact would be rejected by DSH's interpolation."""
+    """Raised when a rendered artifact would abort DSH's prompt interpolation."""
 
 
 def illegal_braces(text: str) -> List[str]:
-    """Return the single-brace tokens in ``text``, ignoring legal ``{{name}}``."""
-    stripped = re.sub(r"\{\{[a-zA-Z][a-zA-Z0-9_]*\}\}", "", text or "")
-    return [m.group(0) for m in _ILLEGAL_DSH_BRACE_RE.finditer(stripped)]
+    """Return ``{{name}}`` references to variables DSH does not register.
+
+    Single-brace tokens are **not** reported: DSH does not interpolate them, so
+    they are inert text rather than errors. An earlier version of this function
+    had it exactly backwards.
+    """
+    bad = []
+    for m in _DSH_VAR_RE.finditer(text or ""):
+        if m.group(1) not in DSH_VARIABLES:
+            bad.append(m.group(0))
+    return bad
 
 
 def guard_braces(text: str, where: str = "persona") -> None:
-    """Refuse to emit a persona DSH would reject.
+    """Refuse to emit a persona that would abort the turn at render time.
 
-    This check exists because the failure it prevents is invisible: DSH drops an
-    unhealthy preset without an error, so the only symptom is a preset that never
-    appears in the list.
+    The failure this prevents is loud but late: DSH raises
+    ``unknown prompt variable`` when the preset is used, so the user only finds
+    out after selecting it.
     """
     bad = illegal_braces(text)
     if bad:
         raise BraceError(
-            "%s contains %d single-brace token(s) that DSH's prompt interpolation "
-            "rejects: %s. DSH treats {...} as a variable reference and raises on "
-            "unknown names, which makes the whole preset fail its health check and "
-            "be dropped silently. Use {{...}} for DSH variables, and resolve any "
-            "harness-internal slots before rendering."
-            % (where, len(bad), ", ".join(sorted(set(bad))[:8])))
+            "%s references %d prompt variable(s) DSH does not register: %s. "
+            "The registered variables are: %s. DSH interpolates {{...}} and aborts on "
+            "an unknown name. Note that single-brace text such as {input} is NOT "
+            "interpolated and is safe, but is meaningless in a persona -- the "
+            "user's message is the input, so drop the slot instead."
+            % (where, len(bad), ", ".join(sorted(set(bad))),
+               ", ".join(DSH_VARIABLES)))
 
 
 class ParseResult:
@@ -214,26 +239,25 @@ class PromptStateCarrier(Carrier):
 
         Two things happen here that are not cosmetic.
 
-        **1. Stage slots are rewritten.** When this harness runs under our own
-        ``Runtime``, ``{input}`` and ``{sN}`` are resolved by us. But in a preset
-        the harness runs under DSH, which interpolates ``{...}`` as a *variable
-        reference* and raises on any name it does not recognise. Emitting
-        ``{input}`` therefore produces a preset that DSH rejects during its
-        health check and then **drops silently** -- it never appears in the list,
-        with no error shown anywhere. DSH's legal spelling is ``{{input}}``,
-        which is also semantically right: the user's message is the input.
+        **1. Harness-internal slots are removed.** ``{input}`` and ``{sN}`` are
+        resolved by our own ``Runtime`` when the harness runs under us. In a
+        persona there is nothing to resolve them with: the user's message *is*
+        the input, delivered as a user turn rather than interpolated into the
+        prefix. ``{input}`` becomes the prose "the user's request"; ``{sN}``
+        becomes a reference to the earlier step.
 
-        ``{sN}`` has no DSH equivalent, because DSH runs the stages as one
-        continuous instruction rather than as separate calls. Those references
-        become prose ("the output of step N above"), which is what they mean.
+        Spelling these ``{{input}}`` would be worse, not better. DSH registers
+        only ``provider``, ``model`` and ``cwd``, so ``{{input}}`` aborts the turn
+        with ``unknown prompt variable``. Single braces are not interpolated at
+        all, so the fixed form is simply to stop emitting either.
 
-        **2. Anything left over is refused**, rather than emitting a preset we
-        know DSH will drop.
+        **2. A surviving ``{{name}}`` outside the registered set is refused**
+        rather than shipped.
         """
         parts = ["You are running a synthesized prompt-state harness.",
                  "Output contract: %s" % value["output_contract"], ""]
         for i, stage in enumerate(value["stages"], 1):
-            tpl = stage["template"].replace("{input}", "{{input}}")
+            tpl = stage["template"].replace("{input}", "the user's request")
             tpl = _STAGE_REF_RE.sub(
                 lambda m: "(the output of step %s above)" % m.group(1), tpl)
             parts.append("--- stage %d: %s ---" % (i, stage["name"]))
