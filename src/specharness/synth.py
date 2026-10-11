@@ -136,17 +136,30 @@ def synthesize(spec: HarnessSpec, backend: Backend, carrier: "Carrier | str" = "
         c.dev_scores = _score(car, res.value, spec.worked_examples, backend, judge)
 
     selected, tied = select(good)
-    say("selected %s  dev=%.4f%s  (selection used %d answered example(s))"
-        % (selected.candidate_id, selected.dev_score or 0.0,
-           "  TIE: several candidates scored identically" if tied else "",
-           len(spec.worked_examples)))
+    best = selected.dev_score or 0.0
+    # How many candidates the examples could not separate. This number is the
+    # honest measure of how much the selection is worth: if 9 of 12 candidates
+    # all score 1.0, the pick among them is arbitrary in candidate order, and any
+    # error that only shows up outside the examples is a coin flip.
+    tied_n = sum(1 for c in good if c.dev_score == best)
+    say("selected %s  dev=%.4f  (selection used %d answered example(s))"
+        % (selected.candidate_id, best, len(spec.worked_examples)))
+    if tied:
+        say("  TIE: %d of %d usable candidates scored %.4f. The answers do not "
+            "separate them, so this pick is arbitrary in candidate order."
+            % (tied_n, len(good), best))
+        say("  Add an example that discriminates -- a boundary case, or one that "
+            "exercises a rule your examples never exercise (a tie in a sort, a "
+            "category that must be excluded, a format variant).")
 
     notes = []
     if tied:
         notes.append(
-            "selection was tied; the first candidate in stable order was taken. "
-            "This means the answered examples did not separate the candidates -- "
-            "add one or two more rather than assuming the pick is meaningful.")
+            "selection was tied: %d of %d usable candidates scored %.4f, so the pick "
+            "was arbitrary in candidate order. The examples do not discriminate among "
+            "them, which means any rule the examples never exercise is unverified for "
+            "the candidate that was chosen. Add a discriminating example before "
+            "trusting this harness." % (tied_n, len(good), best))
     if any(c.repaired for c in candidates):
         notes.append("repaired candidates: %s"
                      % ", ".join(c.candidate_id for c in candidates if c.repaired))

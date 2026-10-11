@@ -66,8 +66,14 @@ The command prints a JSON summary and progress on stderr. Report to the user:
 * how many of the candidates were usable;
 * that the candidates are **12 samples of one prompt**, i.e. best-of-N, not a
   search — do not describe it as searching or evolving;
-* any tie. A tie means their example did not separate the candidates, so ask for
-  one or two more rather than presenting the pick as meaningful.
+* **the tie count, whenever there is one, and never as a passing remark.** The
+  command prints how many candidates scored identically. If it is a large
+  fraction (say 9 of 12), the selection was arbitrary among them, and any rule
+  your examples never exercise is unverified for the candidate that was chosen.
+  Say that plainly, then name the rule you suspect is untested -- a tie in a
+  sort, a category that must be excluded, a format variant -- and offer a
+  concrete example that would exercise it. Do not present a tied pick as a
+  meaningful choice.
 
 ## 4. Register the preset
 
