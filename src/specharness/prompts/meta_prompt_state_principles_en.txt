@@ -1,0 +1,14 @@
+
+Additional engineering principles (general; apply to any task):
+7. **Structure first, then reason**: do not draw conclusions from raw text directly. Use one stage to
+   extract the task-relevant facts into an explicit, compact intermediate form (a list, a mapping, a
+   table all work), then reason on **that intermediate form**.
+8. **Intermediate products must be checkable**: each stage's output should be something the next stage
+   can verify, recompute or independently reproduce -- not a conclusion that cannot be inspected.
+9. **Sequential / step-wise tasks must list every step explicitly**: if the answer depends on advancing
+   step by step under some rule (rather than a one-shot global statistic), one stage must explicitly
+   require the model to **enumerate the progression**, writing the current state at every step. Do not
+   jump straight to the final conclusion.
+10. **Add a self-check stage at the end**: before or within the last stage, require the model to check
+    the answer against the original input, point out any inconsistency and correct it, and only then
+    emit the final delivery line.

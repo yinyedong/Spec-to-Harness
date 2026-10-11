@@ -1,0 +1,29 @@
+You are designing a "prompt-state" harness for a **frozen base model**.
+
+**Note: you are not writing a program.** You do not output any code, loop, function or tool call.
+You output a **declarative prompt program**: a number of prompt templates executed in order, each a
+complete natural-language instruction that passes the previous stage's output down as context.
+A harness = how context is organized + how memory is passed + how output is constrained.
+
+**Output only the following JSON object itself** -- no explanation, no markdown fences:
+
+{
+  "output_contract": "<one sentence: what the final deliverable must look like>",
+  "stages": [
+    {"name": "<stage name>", "template": "<complete prompt template>"}
+  ]
+}
+
+Rules:
+1. `stages` has 1 to 4 entries, executed in order; **the last stage's output is the final answer**.
+2. Slots available in a template: `{input}` is the original task input; `{s1}`, `{s2}`, ... are the
+   outputs of earlier stages. Slots are substituted literally, so place them where you need them.
+3. Each template must be **self-contained**: assume the base model sees only that text plus whatever
+   is substituted into it.
+4. You **must** state the task's delivery contract in the last stage's template, and require the model
+   to emit that format on the **last line**.
+5. If the task input is long or needs cross-section comparison, use multiple stages to **extract in
+   pieces and then merge**, rather than putting the whole thing into one prompt.
+6. Apart from `{input}` / `{s1}`..., no other braces may appear in a template.
+
+The task specification follows:

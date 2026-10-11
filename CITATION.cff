@@ -1,0 +1,30 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite the paper it implements."
+title: "specharness"
+abstract: >-
+  Synthesize a task-specialized agent harness from a task description, an output
+  contract, and one answered example. No labeled task set, no training, no search.
+type: software
+license: MIT
+authors:
+  - family-names: "Bai"
+    given-names: "Xiangyu"
+    email: "25331055@bjtu.edu.cn"
+    affiliation: "Beijing Jiaotong University"
+repository-code: "https://github.com/PLACEHOLDER/spec-to-harness"
+keywords:
+  - agent harness
+  - prompt optimization
+  - zero-shot
+  - llm
+preferred-citation:
+  type: article
+  title: >-
+    Spec-to-Harness: Synthesizing Task-Specialized Agent Harnesses from a
+    Description, an Output Contract, and One Worked Example
+  authors:
+    - family-names: "Bai"
+      given-names: "Xiangyu"
+  year: 2026
+  journal: "arXiv preprint"
+  url: "https://arxiv.org/abs/PLACEHOLDER"

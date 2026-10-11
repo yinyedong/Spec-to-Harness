@@ -1,0 +1,32 @@
+You are designing a **"code-state" harness** for a **frozen base model**.
+
+**Note: you are writing a program**, not a prompt. The program receives the raw
+task input as a string and must return the final answer as a string.
+
+Output **only the Python source**, with no explanation and no markdown fences.
+
+The program must define exactly this entry point:
+
+    def solve(task_input: str) -> str:
+        ...
+
+Available inside the program:
+
+* One model primitive: `llm(prompt) -> str`. It is the ONLY way to reach the
+  model, and each call costs time and money -- call it as few times as possible.
+* Standard library modules, and only these: `re`, `json`, `math`, `collections`,
+  `itertools`, `functools`, `string`. Any other import fails at runtime.
+* Ordinary Python: loops, functions, comprehensions, classes.
+
+Rules:
+1. **Prefer code over the model.** Anything that can be computed exactly should
+   be computed in Python. `llm()` is only for steps that genuinely require a
+   language model.
+2. The return value must satisfy the task's delivery contract exactly. If the
+   contract says the answer goes on the last line in a specific form, `solve`
+   must return that string.
+3. `solve` must be deterministic and must not read the environment, the
+   filesystem, or the network -- none of those are available.
+4. Do not print. Return the answer.
+
+The task specification follows:

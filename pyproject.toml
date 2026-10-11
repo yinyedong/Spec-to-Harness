@@ -1,0 +1,44 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "specharness"
+version = "0.1.0"
+description = "Synthesize task-specialized agent harnesses from a description, an output contract, and one worked example"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { text = "MIT" }
+authors = [{ name = "Xiangyu Bai", email = "25331055@bjtu.edu.cn" }]
+keywords = ["agent", "harness", "prompt-optimization", "zero-shot", "llm"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+]
+# Core is deliberately stdlib-only so it runs offline and inside sandboxes.
+dependencies = []
+
+[project.optional-dependencies]
+# YAML spec files. JSON specs need no extra dependency and are canonical.
+yaml = ["PyYAML>=6.0"]
+# Real LLM backends over an OpenAI-compatible HTTP API (stdlib urllib is used,
+# so this is only for convenience helpers; the core works without it).
+llm = ["httpx>=0.27"]
+dev = ["pytest>=8.0", "jsonschema>=4.20"]
+
+[project.scripts]
+specharness = "specharness.cli:main"
+
+[project.urls]
+Paper = "https://arxiv.org/abs/PLACEHOLDER"
+Source = "https://github.com/PLACEHOLDER/spec-to-harness"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+specharness = ["prompts/*.txt"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

@@ -1,0 +1,8 @@
+Your previous output was not valid JSON and could not be parsed.
+
+Error: {err}
+
+Your last output (truncated):
+{code}
+
+Output **only** that JSON object again, with no explanation or fences. `stages` must have 1 to 4 entries.

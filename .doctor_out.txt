@@ -1,0 +1,2 @@
+rendered -> C:\Users\Lenovo\AppData\Local\Temp\tmpxid2wz5c\smoke-task
+DOCTOR_TARGET=C:\Users\Lenovo\AppData\Local\Temp\tmpxid2wz5c\smoke-task
