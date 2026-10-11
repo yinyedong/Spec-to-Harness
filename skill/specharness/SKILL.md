@@ -76,13 +76,29 @@ specharness render dsh --bundle .specharness/<name> --id <lowercase-id> \
     --name "<display name>" --description "<one line>"
 ```
 
-Then tell the user, in their language:
+Read the command's JSON output first, then tell the user what it means.
 
-> 预设已生成。**请新开一个空白会话**，在预设列表里选择「<display name>」。
-> DeepSeek Harness 只允许在空白会话里切换预设；已有对话里是选不到的。
+**If `host` is `desktop` and `registered` is true** — the normal case on the
+desktop build — the preset was declared in the profile's `cordis.patch.yml`. Say,
+in their language:
 
-That constraint is real: an existing conversation returns `agent-preset-locked`.
-Do not tell them to "refresh" or "restart" — they need a **new blank session**.
+> 预设已注册。**请重启 DeepSeek Harness**，然后**新开一个空白会话**，在预设列表里选择「<display name>」。
+
+Both halves are required and neither is optional:
+
+* **Restart.** The desktop build reads its preset roster from the profile config
+  at startup, so a preset added while it is running is not there yet.
+* **A new blank session.** DSH only allows switching presets in a blank session;
+  an existing conversation returns `agent-preset-locked`. Do not tell them to
+  "refresh the page".
+
+**If `host` is `directory`**, no desktop profile was found. Tell them the preset
+was written to the user preset directory, and that if their build does not list
+it, that build declares presets elsewhere — and ask them to report back.
+
+**If the output carries `desktop.error`**, registration failed. Say so plainly
+with the error, and state that the directory copy alone will NOT make the preset
+appear on the desktop build. Do not tell the user it worked.
 
 ## 5. State the limits once, at the point of use
 

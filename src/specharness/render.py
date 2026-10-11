@@ -24,29 +24,127 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
+import time
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 from .bundle import HarnessBundle
 from .carriers import get_carrier
 
-__all__ = ["render_dsh", "presets_root", "essence_for"]
+__all__ = ["render_dsh", "presets_root", "essence_for", "desktop_patch_path",
+           "register_desktop"]
 
 # Files DSH writes into the profile; the preset only needs to be discovered.
 DEFAULT_ORDER = 99
 
+# The desktop build does NOT scan presets_root(). Its roster is declared in the
+# profile's cordis.patch.yml, one insert block per preset. Writing a directory
+# succeeds and changes nothing the user can see, which is exactly how the first
+# version of this renderer failed.
+DESKTOP_PROFILE = "desktop"
+DONOR_PRESET = "tsf-terse"   # an existing declaration whose plugin assembly we clone
+
+
+def dsh_home() -> Path:
+    return Path(os.environ.get("DSH_HOME") or (Path.home() / ".dsh"))
+
+
+def desktop_patch_path(profile: str = DESKTOP_PROFILE) -> Path:
+    return dsh_home() / "profiles" / profile / "cordis.patch.yml"
+
 
 def presets_root(explicit: Optional[str] = None) -> Path:
-    """Where DSH looks for user presets."""
+    """Where the *hosted/web* variant looks for user presets.
+
+    The desktop build ignores this path entirely -- see ``desktop_patch_path``.
+    """
     if explicit:
         return Path(explicit)
-    home = os.environ.get("DSH_HOME") or str(Path.home() / ".dsh")
-    return Path(home) / ".agent-presets"
+    return dsh_home() / ".agent-presets"
 
 
 def _yaml_block(text: str, indent: str = "      ") -> str:
     """Render ``text`` as a YAML literal block scalar body."""
     return "\n".join(indent + ln if ln.strip() else "" for ln in text.splitlines())
+
+
+def _persona_of(cordis_text: str) -> str:
+    """Pull the harness text back out of a rendered agent.cordis.yml."""
+    m = re.search(r"(?m)^    prefix: [|>]-?\n(.*?)\n    suffix:", cordis_text, re.S)
+    if not m:
+        raise ValueError("no persona prefix found in the rendered composition")
+    body = m.group(1)
+    return "\n".join(l[6:] if l.startswith("      ") else l
+                     for l in body.splitlines()).strip()
+
+
+def register_desktop(preset_id: str, name: str, persona: str,
+                     description: str = "Synthesized harness",
+                     order: int = 60, donor: str = DONOR_PRESET,
+                     patch: Optional[Path] = None) -> Dict[str, Any]:
+    """Declare the preset in the desktop profile's ``cordis.patch.yml``.
+
+    The plugin assembly is cloned from an existing declaration rather than
+    authored here: that assembly is already known to mount, and guessing at the
+    tool surface would re-introduce exactly the class of failure this fixes.
+
+    The file is backed up and the edit is a single appended block, so it can be
+    undone by deleting that block or restoring the backup.
+    """
+    patch = Path(patch) if patch else desktop_patch_path()
+    if not patch.is_file():
+        raise FileNotFoundError("no desktop profile config at %s" % patch)
+
+    text = patch.read_text(encoding="utf-8")
+    if ("id: %s" % preset_id) in text:
+        return {"registered": False, "already_present": True, "patch": str(patch)}
+
+    lines = text.splitlines()
+    starts = [i for i, l in enumerate(lines) if l.rstrip() == "- insert:"]
+    block = None
+    for si, s in enumerate(starts):
+        end = starts[si + 1] if si + 1 < len(starts) else len(lines)
+        chunk = lines[s:end]
+        if any(("id: %s" % donor) == l.strip() for l in chunk):
+            block = chunk
+            break
+    if block is None:
+        raise ValueError(
+            "donor preset %r not found in %s; cannot clone a known-good plugin "
+            "assembly" % (donor, patch))
+
+    out = []
+    for l in block:
+        # The loader row id carries a leading dash, which a naive
+        # `startswith("id: preset-")` test misses -- and leaving it unchanged
+        # collides with the donor's own row.
+        out.append("    - id: preset-%s" % preset_id if "id: preset-" in l else l)
+    body = "\n".join(out)
+
+    body = body.replace("        id: %s" % donor, "        id: %s" % preset_id, 1)
+    body = re.sub(r'(?m)^        name: ".*"$',
+                  '        name: %s' % json.dumps(name, ensure_ascii=False), body, count=1)
+    body = re.sub(r'(?m)^        description: ".*"$',
+                  '        description: %s' % json.dumps(description, ensure_ascii=False),
+                  body, count=1)
+    body = re.sub(r'(?m)^        order: \d+$', '        order: %d' % order, body, count=1)
+
+    m = re.search(r"(?m)^(\s+)prefix: [|>]-?\n", body)
+    if not m:
+        raise ValueError("donor block has no persona prefix to replace")
+    indent = m.group(1)
+    after = body[m.end():]
+    stop = re.search(r"(?m)^%s(?!\s)" % re.escape(indent), after)
+    body = (body[:m.end()] + _yaml_block(persona, indent + "  ") + "\n"
+            + (after[stop.start():] if stop else ""))
+
+    backup = patch.with_name("%s.bak-%s" % (patch.name, time.strftime("%Y%m%d-%H%M%S")))
+    shutil.copyfile(patch, backup)
+    patch.write_text(text.rstrip("\n") + "\n\n" + body.rstrip("\n") + "\n",
+                     encoding="utf-8")
+    return {"registered": True, "patch": str(patch), "backup": str(backup),
+            "preset_id": preset_id, "donor": donor}
 
 
 def essence_for(bundle: HarnessBundle, preset_id: str, name: str,
@@ -128,12 +226,49 @@ def render_dsh(bundle: HarnessBundle, preset_id: str, name: Optional[str] = None
         (target / "harness.json").write_text(harness_json, encoding="utf-8")
         written = ["preset.yml", "agent.cordis.yml", "harness.json"]
 
-    return {"preset_id": preset_id, "target": str(target), "written": written,
-            "dry_run": dry_run, "carrier": bundle.carrier,
-            "persona_chars": len(persona),
-            "mounts_need_plugin": False,
-            "note": "The preset is discovered by scanning .agent-presets; no DSH plugin "
-                    "or npm package is required for a synthesized harness."}
+    # A desktop profile declares its roster in cordis.patch.yml and does not read
+    # the directory at all. Registering there as well is what makes the preset
+    # actually appear; skipping it is how the first version of this renderer
+    # produced a preset that existed, validated, and was invisible.
+    desktop: Dict[str, Any] = {}
+    if not dry_run:
+        patch = desktop_patch_path()
+        if patch.is_file():
+            try:
+                desktop = register_desktop(preset_id, name or preset_id, persona,
+                                           description or "Synthesized harness",
+                                           order=order, patch=patch)
+            except Exception as exc:  # report it, never silently skip
+                desktop = {"registered": False, "error": str(exc), "patch": str(patch)}
+
+    report: Dict[str, Any] = {"preset_id": preset_id, "target": str(target),
+                              "written": written, "dry_run": dry_run,
+                              "carrier": bundle.carrier,
+                              "persona_chars": len(persona),
+                              "mounts_need_plugin": False}
+    if dry_run:
+        report["note"] = "dry run: nothing written"
+    elif desktop.get("registered"):
+        report["host"] = "desktop"
+        report["desktop"] = desktop
+        report["note"] = ("Registered with the desktop build in cordis.patch.yml. "
+                          "Restart DeepSeek Harness, then pick the preset in a new "
+                          "blank session. Undo by restoring the backup.")
+    elif desktop.get("already_present"):
+        report["host"] = "desktop"
+        report["desktop"] = desktop
+        report["note"] = "Already declared in the desktop profile; left unchanged."
+    elif desktop:
+        report["host"] = "desktop"
+        report["desktop"] = desktop
+        report["note"] = ("Directory written, but the desktop registration FAILED: %s"
+                          % desktop.get("error"))
+    else:
+        report["host"] = "directory"
+        report["note"] = ("No desktop profile found, so the preset was written to the "
+                          "user preset directory. If your DSH does not list it, your "
+                          "build may declare presets somewhere else.")
+    return report
 
 
 def _cordis_yaml(persona: str) -> str:
