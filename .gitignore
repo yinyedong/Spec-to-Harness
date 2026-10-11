@@ -14,3 +14,7 @@ venv/
 
 .doctor_out.txt
 *.tmp
+
+.dry.yml
+.persona.txt
+.block.txt

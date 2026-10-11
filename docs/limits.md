@@ -62,3 +62,38 @@ a test that breaks a preset the way the real bug did and requires a non-zero exi
 DSH. Discovery is an on-demand scan with no cache in the module that implements
 it, so it should, and the skill catalog itself was observed to refresh live --
 but a preset appearing in the list without a restart has not been watched.
+
+
+## The real reason the first preset never appeared (and a correction)
+
+An earlier version of this file blamed DSH's persona brace interpolation. **That
+was wrong**, and the correction matters more than the original claim.
+
+**What was actually wrong.** The desktop build of DeepSeek Harness does not
+discover presets by scanning `/.agent-presets` at all -- that is the
+web/hosted variant's mechanism. The desktop roster is **declared** in the
+profile's `cordis.patch.yml`, one `@deepseek-ai/dsh-agent-preset` insert block
+per preset::
+
+    ~/.dsh/profiles/desktop/cordis.patch.yml
+
+Writing a preset directory therefore succeeds, validates, and changes nothing
+visible. `specharness doctor` reported it healthy because it was healthy -- it
+was simply in a place the running host never reads.
+
+**How the brace theory was falsified.** The desktop profile lists four presets,
+and one of them (`mh-trained`) carries `{examples_section}`, `{input}` and
+`{"reasoning": ...}` -- single braces -- and shows up fine. So single braces are
+not, by themselves, a rejection.
+
+**What survived.** `as_artifact` still emits `{{input}}` rather than
+`{input}`. That is kept for a different reason: `{{input}}` is DSH's real
+variable and is semantically correct for a persona, and `guard_braces` still
+prevents emitting a persona with unresolvable slots. The *justification* changed
+from "DSH will drop it" to "this is the correct spelling"; the code did not.
+
+**The lesson.** `doctor` checked the preset against DSH's *documented* preset
+shape and never asked *which* DSH was running. A validation that cannot tell you
+the artifact is in the wrong place is not a validation. `tools/register_desktop_preset.py`
+now performs the desktop registration, and the checker should be extended to
+report which host variant it believes it is validating for.
