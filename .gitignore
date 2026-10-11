@@ -11,3 +11,6 @@ venv/
 *.log
 .env
 .env.*
+
+.doctor_out.txt
+*.tmp
