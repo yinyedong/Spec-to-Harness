@@ -20,3 +20,5 @@ venv/
 .block.txt
 
 .commitmsg.txt
+
+.cm.txt
