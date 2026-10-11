@@ -20,7 +20,9 @@ sys.path.insert(0, str(REPO / "src"))
 
 from specharness.backends import CallableBackend  # noqa: E402
 from specharness.bundle import HarnessBundle  # noqa: E402
-from specharness.carriers import CodeStateCarrier, PromptStateCarrier, get_carrier  # noqa: E402
+from specharness.carriers import (BraceError, CodeStateCarrier,  # noqa: E402
+                                  PromptStateCarrier, get_carrier, guard_braces,
+                                  illegal_braces)
 from specharness.runtime import Runtime, answer_is_empty  # noqa: E402
 from specharness.intake import parse_message  # noqa: E402
 from specharness.judges import default_judge  # noqa: E402
@@ -223,3 +225,62 @@ def test_prompt_state_carrier_rejects_bad_programs():
     five = {"output_contract": "c",
             "stages": [{"template": "t%d" % i} for i in range(5)]}
     assert not car.parse(json.dumps(five)).ok
+
+
+# -- the brace defect ------------------------------------------------------
+def test_persona_never_carries_a_single_brace_token():
+    """Regression for a preset that DSH dropped silently.
+
+    DSH interpolates ``{...}`` in a persona as a variable reference and raises on
+    any name it does not know. A harness whose stage templates contain ``{input}``
+    or ``{sN}`` therefore produced a preset that failed its health check and
+    vanished from the preset list with no error anywhere. DSH's legal spelling is
+    ``{{input}}``; ``{sN}`` has no DSH equivalent and becomes prose.
+    """
+    car = PromptStateCarrier()
+    prog = {
+        "output_contract": "last line is Final Answer: [...]",
+        "stages": [
+            {"name": "extract", "template": "Extract from:\n{input}"},
+            {"name": "answer", "template": "Given {s1}, answer for {input}"},
+        ],
+    }
+    art = car.as_artifact(prog)
+
+    assert illegal_braces(art) == [], "as_artifact emitted a DSH-illegal brace token"
+    assert "{{input}}" in art, "the user's message must use DSH's legal spelling"
+    assert "{s1}" not in art, "a stage reference cannot be a DSH variable"
+    assert "step 1" in art
+
+
+def test_guard_braces_refuses_rather_than_emitting_a_broken_preset():
+    """Emitting a preset DSH will drop is worse than failing loudly."""
+    with pytest.raises(BraceError) as e:
+        guard_braces("... {input} ...", where="persona")
+    assert "interpolation" in str(e.value)
+    guard_braces("prefix {{input}} and {{cwd}} and no other tokens")
+
+
+def test_illegal_braces_ignores_legal_dsh_variables():
+    assert illegal_braces("a {{input}} b {{cwd}} c") == []
+    assert illegal_braces("a {input} b") == ["{input}"]
+    assert illegal_braces("a {{input}} b {s1}") == ["{s1}"]
+
+
+def test_doctor_catches_the_brace_defect(tmp_path, monkeypatch):
+    """doctor must catch it; that is the whole point of the command."""
+    from specharness import cli
+
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "dsh"))
+    spec = parse_message(BLOCK)
+    bundle = synthesize(spec, CallableBackend(FakeSynthesizer()), n=1,
+                        judge=default_judge, progress=lambda _m: None)
+    rep = render_dsh(bundle, preset_id="brace-check", name="b")
+    assert cli.main(["doctor", "--preset", rep["target"]]) == 0
+
+    # Break it the way the real bug did, and require a non-zero exit.
+    cordis = Path(rep["target"]) / "agent.cordis.yml"
+    cordis.write_text(
+        cordis.read_text(encoding="utf-8").replace("{{input}}", "{input}"),
+        encoding="utf-8")
+    assert cli.main(["doctor", "--preset", rep["target"]]) == 1

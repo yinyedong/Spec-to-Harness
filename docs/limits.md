@@ -28,3 +28,37 @@ that does **not** cover:
 * Mounting the preset inside DSH. The renderer mirrors a configuration that was
   verified end-to-end in the adapter this project is modelled on, including the
   `prefix`/`suffix` schema fix, but this repository has not itself mounted one.
+
+
+## A resolved case: the preset that never appeared
+
+The first real preset this project produced did not appear in DeepSeek Harness,
+and restarting did not help. The cause was found and fixed; it is recorded here
+because the failure mode is invisible by construction.
+
+**What happened.** A synthesized harness's stage templates contain `{input}`
+and `{sN}` slots, and the renderer copied them into the persona verbatim. DSH
+interpolates `{...}` in a persona as a *variable reference* and **raises** on
+any name it does not recognise. The preset therefore failed DSH's discovery-time
+health check, and DSH **drops an unhealthy preset silently** -- no error, no log
+line the user can see, the row just never appears.
+
+**Why the reference configuration worked.** The other presets in the roster use
+`{{input}}` and `{{cwd}}` -- double braces, which is DSH's legal spelling.
+Single braces are reserved for interpolation and must be legal variable names.
+
+**The fix.** A persona now rewrites `{input}` to `{{input}}` (which is also
+semantically right: the user's message is the input) and turns `{sN}` into
+prose, since DSH has no stage variables at all. `guard_braces` then refuses to
+emit a persona containing any remaining single-brace token, so the failure cannot
+recur silently.
+
+**The lesson for doctor.** The first version of `specharness doctor` checked
+that the persona used `prefix`/`suffix` and missed the braces entirely, so it
+reported the broken preset as healthy. It now checks brace legality, and there is
+a test that breaks a preset the way the real bug did and requires a non-zero exit.
+
+**Still not observed.** Whether a *valid* new preset appears without restarting
+DSH. Discovery is an on-demand scan with no cache in the module that implements
+it, so it should, and the skill catalog itself was observed to refresh live --
+but a preset appearing in the list without a restart has not been watched.

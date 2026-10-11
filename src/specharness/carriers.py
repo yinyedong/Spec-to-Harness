@@ -33,6 +33,39 @@ __all__ = ["Carrier", "ParseResult", "PromptStateCarrier", "CodeStateCarrier",
 MAX_STAGES = 4
 MAX_TEMPLATE_CHARS = 8000
 _SLOT_RE = re.compile(r"\{([a-zA-Z_][a-zA-Z0-9_]*)\}")
+_STAGE_REF_RE = re.compile(r"\{s(\d+)\}")
+# A single-brace token that is not a legal DSH variable name. DSH's prompt
+# interpolation raises on these, which makes the preset fail its health check
+# and get dropped silently. `{{name}}` is the legal spelling.
+_ILLEGAL_DSH_BRACE_RE = re.compile(r"(?<!\{)\{(?!\{)([^{}\n]*)(?<!\})\}(?!\})")
+
+
+class BraceError(ValueError):
+    """Raised when a rendered artifact would be rejected by DSH's interpolation."""
+
+
+def illegal_braces(text: str) -> List[str]:
+    """Return the single-brace tokens in ``text``, ignoring legal ``{{name}}``."""
+    stripped = re.sub(r"\{\{[a-zA-Z][a-zA-Z0-9_]*\}\}", "", text or "")
+    return [m.group(0) for m in _ILLEGAL_DSH_BRACE_RE.finditer(stripped)]
+
+
+def guard_braces(text: str, where: str = "persona") -> None:
+    """Refuse to emit a persona DSH would reject.
+
+    This check exists because the failure it prevents is invisible: DSH drops an
+    unhealthy preset without an error, so the only symptom is a preset that never
+    appears in the list.
+    """
+    bad = illegal_braces(text)
+    if bad:
+        raise BraceError(
+            "%s contains %d single-brace token(s) that DSH's prompt interpolation "
+            "rejects: %s. DSH treats {...} as a variable reference and raises on "
+            "unknown names, which makes the whole preset fail its health check and "
+            "be dropped silently. Use {{...}} for DSH variables, and resolve any "
+            "harness-internal slots before rendering."
+            % (where, len(bad), ", ".join(sorted(set(bad))[:8])))
 
 
 class ParseResult:
@@ -179,17 +212,36 @@ class PromptStateCarrier(Carrier):
     def as_artifact(self, value: Any) -> str:
         """A single prompt template for a preset's persona ``prefix``.
 
-        The stages are joined with explicit section headers rather than being
-        collapsed, so a human reading the preset can still see the structure the
-        synthesizer chose.
+        Two things happen here that are not cosmetic.
+
+        **1. Stage slots are rewritten.** When this harness runs under our own
+        ``Runtime``, ``{input}`` and ``{sN}`` are resolved by us. But in a preset
+        the harness runs under DSH, which interpolates ``{...}`` as a *variable
+        reference* and raises on any name it does not recognise. Emitting
+        ``{input}`` therefore produces a preset that DSH rejects during its
+        health check and then **drops silently** -- it never appears in the list,
+        with no error shown anywhere. DSH's legal spelling is ``{{input}}``,
+        which is also semantically right: the user's message is the input.
+
+        ``{sN}`` has no DSH equivalent, because DSH runs the stages as one
+        continuous instruction rather than as separate calls. Those references
+        become prose ("the output of step N above"), which is what they mean.
+
+        **2. Anything left over is refused**, rather than emitting a preset we
+        know DSH will drop.
         """
         parts = ["You are running a synthesized prompt-state harness.",
                  "Output contract: %s" % value["output_contract"], ""]
         for i, stage in enumerate(value["stages"], 1):
+            tpl = stage["template"].replace("{input}", "{{input}}")
+            tpl = _STAGE_REF_RE.sub(
+                lambda m: "(the output of step %s above)" % m.group(1), tpl)
             parts.append("--- stage %d: %s ---" % (i, stage["name"]))
-            parts.append(stage["template"])
+            parts.append(tpl)
             parts.append("")
-        return "\n".join(parts).strip()
+        text = "\n".join(parts).strip()
+        guard_braces(text)
+        return text
 
 
 # ---------------------------------------------------------------------------

@@ -205,6 +205,30 @@ def cmd_doctor(args) -> int:
     check("no unresolved placeholders left in the persona",
           "{{cwd}}" in cordis or "{{" not in cordis)
 
+    # The check whose absence let a silently-dropped preset ship. DSH
+    # interpolates {...} as a variable reference and raises on unknown names, so
+    # a single-brace token in the persona makes the preset fail its health check
+    # and vanish from the preset list with no error shown anywhere. Only
+    # {{name}} is legal.
+    from .carriers import illegal_braces
+
+    def _persona_body(text: str) -> str:
+        out, grabbing = [], False
+        for line in text.splitlines():
+            if _re.match(r"\s+prefix:\s*[|>]", line):
+                grabbing = True
+                continue
+            if grabbing:
+                if _re.match(r"\s+suffix:", line):
+                    break
+                out.append(line)
+        return "\n".join(out)
+
+    bad = illegal_braces(_persona_body(cordis))
+    check("persona braces are DSH-legal", not bad,
+          ("single-brace token(s) DSH rejects: %s" % ", ".join(sorted(set(bad))[:6]))
+          if bad else "only {{...}} references present")
+
     ok = all(c["ok"] for c in checks)
     print(json.dumps({"preset": args.preset, "target": str(target), "ok": ok,
                       "checks": checks,
