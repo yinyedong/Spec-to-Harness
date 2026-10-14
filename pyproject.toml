@@ -31,8 +31,7 @@ dev = ["pytest>=8.0", "jsonschema>=4.20"]
 specharness = "specharness.cli:main"
 
 [project.urls]
-Paper = "https://arxiv.org/abs/PLACEHOLDER"
-Source = "https://github.com/PLACEHOLDER/spec-to-harness"
+Source = "https://github.com/yinyedong/spec-to-harness"
 
 [tool.setuptools.packages.find]
 where = ["src"]

@@ -11,7 +11,7 @@ authors:
     given-names: "Xiangyu"
     email: "25331055@bjtu.edu.cn"
     affiliation: "Beijing Jiaotong University"
-repository-code: "https://github.com/PLACEHOLDER/spec-to-harness"
+repository-code: "https://github.com/yinyedong/spec-to-harness"
 keywords:
   - agent harness
   - prompt optimization
@@ -27,4 +27,3 @@ preferred-citation:
       given-names: "Xiangyu"
   year: 2026
   journal: "arXiv preprint"
-  url: "https://arxiv.org/abs/PLACEHOLDER"
